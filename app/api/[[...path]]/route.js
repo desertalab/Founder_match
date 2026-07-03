@@ -3,7 +3,7 @@ import { getDb } from '@/lib/mongo';
 import { v4 as uuidv4 } from 'uuid';
 import { cookies } from 'next/headers';
 import crypto from 'crypto';
-import { AUTH_SESSION_ENDPOINT, getCurrentUser, setSessionCookie, clearSessionCookie } from '@/lib/auth';
+import { AUTH_SESSION_ENDPOINT, getCurrentUser, requireAdmin, isAdminEmail, setSessionCookie, clearSessionCookie } from '@/lib/auth';
 import { DEFAULT_PRICING, DEFAULT_GLOBAL_CONFIG, CATEGORY_DESC } from '@/lib/pricing';
 
 export const runtime = 'nodejs';
@@ -73,12 +73,13 @@ async function handle(request, { params }) {
       const db = await getDb();
       const now = new Date();
       let existing = await db.collection('users').findOne({ email: data.email });
+      const shouldBeAdmin = isAdminEmail(data.email);
       const doc = {
         email: data.email,
         name: data.name || existing?.name || data.email.split('@')[0],
         picture: data.picture || existing?.picture || '',
         sessionToken: data.session_token,
-        role: existing?.role || 'user',
+        role: existing?.role === 'admin' || existing?.role === 'superadmin' ? existing.role : (shouldBeAdmin ? 'admin' : (existing?.role || 'user')),
         lastLogin: now,
       };
       if (!existing) {
@@ -389,6 +390,142 @@ Rules: Names sound global. Roles concrete/impressive. whyMatch references user c
         }
       } catch (e) { console.error('[webhook]', e); }
       return NextResponse.json({ received: true });
+    }
+
+    // ---------- ADMIN ENDPOINTS ----------
+    if (route.startsWith('/admin/')) {
+      const admin = await requireAdmin();
+      if (!admin) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+      const db = await getDb();
+
+      // GET /api/admin/overview
+      if (method === 'GET' && route === '/admin/overview') {
+        const [users, apps, payments, tickets, waitlist] = await Promise.all([
+          db.collection('users').countDocuments(),
+          db.collection('applications').countDocuments(),
+          db.collection('payments').find({ status: 'paid' }).toArray(),
+          db.collection('tickets').countDocuments(),
+          db.collection('waitlist').countDocuments(),
+        ]);
+        const revenue = payments.reduce((sum, p) => sum + (p.amount || 0), 0) / 100;
+        const [pending, approved, paid, rejected] = await Promise.all([
+          db.collection('applications').countDocuments({ status: 'submitted' }),
+          db.collection('applications').countDocuments({ status: 'approved' }),
+          db.collection('applications').countDocuments({ status: 'paid' }),
+          db.collection('applications').countDocuments({ status: 'rejected' }),
+        ]);
+        const byCategory = await db.collection('applications').aggregate([
+          { $group: { _id: '$category', count: { $sum: 1 } } },
+          { $sort: { count: -1 } },
+        ]).toArray();
+
+        // Revenue by day (last 14 days)
+        const since = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000);
+        const daily = await db.collection('payments').aggregate([
+          { $match: { status: 'paid', paidAt: { $gte: since } } },
+          { $group: {
+              _id: { $dateToString: { format: '%Y-%m-%d', date: '$paidAt' } },
+              revenue: { $sum: '$amount' },
+              count: { $sum: 1 },
+          } },
+          { $sort: { _id: 1 } },
+        ]).toArray();
+
+        return NextResponse.json({
+          users, applications: apps, tickets, waitlist, paidCount: payments.length,
+          revenue, revenueDaily: daily.map(d => ({ date: d._id, revenue: d.revenue/100, count: d.count })),
+          apps: { pending, approved, paid, rejected, total: apps },
+          byCategory: byCategory.map(c => ({ category: c._id || 'Unknown', count: c.count })),
+        });
+      }
+
+      // GET /api/admin/applications
+      if (method === 'GET' && route === '/admin/applications') {
+        const list = await db.collection('applications').find({}).sort({ createdAt: -1 }).limit(500).toArray();
+        return NextResponse.json({ applications: list.map(({ _id, ...r }) => r) });
+      }
+
+      // PATCH /api/admin/applications/:id
+      if (method === 'PATCH' && route.startsWith('/admin/applications/')) {
+        const id = route.split('/admin/applications/')[1];
+        const body = await request.json();
+        const $set = { updatedAt: new Date(), updatedBy: admin.email };
+        if (body.status) $set.status = body.status;
+        if ('adminNotes' in body) $set.adminNotes = body.adminNotes;
+        await db.collection('applications').updateOne({ id }, { $set });
+        const doc = await db.collection('applications').findOne({ id });
+        const { _id, ...rest } = doc || {};
+        return NextResponse.json(rest);
+      }
+
+      // GET /api/admin/users
+      if (method === 'GET' && route === '/admin/users') {
+        const list = await db.collection('users').find({}, { projection: { sessionToken: 0 } }).sort({ createdAt: -1 }).limit(500).toArray();
+        return NextResponse.json({ users: list.map(({ _id, ...r }) => r) });
+      }
+
+      // PATCH /api/admin/users/:id
+      if (method === 'PATCH' && route.startsWith('/admin/users/')) {
+        const id = route.split('/admin/users/')[1];
+        const body = await request.json();
+        const $set = { updatedAt: new Date() };
+        if (body.role) $set.role = body.role;
+        if ('banned' in body) $set.banned = !!body.banned;
+        await db.collection('users').updateOne({ id }, { $set });
+        return NextResponse.json({ ok: true });
+      }
+
+      // GET /api/admin/payments
+      if (method === 'GET' && route === '/admin/payments') {
+        const list = await db.collection('payments').find({}).sort({ createdAt: -1 }).limit(500).toArray();
+        return NextResponse.json({ payments: list.map(({ _id, ...r }) => r) });
+      }
+
+      // GET /api/admin/tickets
+      if (method === 'GET' && route === '/admin/tickets') {
+        const list = await db.collection('tickets').find({}).sort({ createdAt: -1 }).limit(500).toArray();
+        return NextResponse.json({ tickets: list.map(({ _id, ...r }) => r) });
+      }
+
+      // PATCH /api/admin/tickets/:id
+      if (method === 'PATCH' && route.startsWith('/admin/tickets/')) {
+        const id = route.split('/admin/tickets/')[1];
+        const body = await request.json();
+        const $set = { updatedAt: new Date() };
+        if ('checkedIn' in body) {
+          $set.checkedIn = !!body.checkedIn;
+          if (body.checkedIn) $set.checkedInAt = new Date();
+        }
+        await db.collection('tickets').updateOne({ id }, { $set });
+        return NextResponse.json({ ok: true });
+      }
+
+      // GET /api/admin/pricing — includes inactive
+      if (method === 'GET' && route === '/admin/pricing') {
+        await seedPricingIfEmpty(db);
+        const pricing = await db.collection('pricing').find({}).sort({ order: 1 }).toArray();
+        const cfg = await db.collection('config').findOne({ _id: 'global' });
+        return NextResponse.json({ pricing: pricing.map(({ _id, ...r }) => r), config: cfg || DEFAULT_GLOBAL_CONFIG });
+      }
+
+      // PATCH /api/admin/config — update global config
+      if (method === 'PATCH' && route === '/admin/config') {
+        const body = await request.json();
+        const allowed = ['gstPercent','earlyBirdEnabled','earlyBirdEndsAt','earlyBirdDiscountPercent','studentDiscountPercent'];
+        const $set = { updatedAt: new Date() };
+        for (const k of allowed) if (k in body) $set[k] = body[k];
+        await db.collection('config').updateOne({ _id: 'global' }, { $set }, { upsert: true });
+        const cfg = await db.collection('config').findOne({ _id: 'global' });
+        return NextResponse.json(cfg || {});
+      }
+
+      // GET /api/admin/waitlist
+      if (method === 'GET' && route === '/admin/waitlist') {
+        const list = await db.collection('waitlist').find({}).sort({ createdAt: -1 }).limit(500).toArray();
+        return NextResponse.json({ waitlist: list.map(({ _id, ...r }) => r) });
+      }
+
+      return NextResponse.json({ error: 'admin route not found', route }, { status: 404 });
     }
 
     return NextResponse.json({ error: 'Not found', route, method }, { status: 404 });
