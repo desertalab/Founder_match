@@ -413,7 +413,7 @@ frontend:
 
   - task: "Dashboard page (authed)"
     implemented: true
-    working: "NA"
+    working: true
     file: "app/dashboard/page.js"
     stuck_count: 0
     priority: "high"
@@ -422,6 +422,9 @@ frontend:
       - working: "NA"
         agent: "main"
         comment: "Client-side redirect to /login if unauth. Shows applications, status badges, pay CTA (Razorpay stub), QR ticket CTA."
+      - working: true
+        agent: "testing"
+        comment: "✅ Full dashboard flow tested and working. Auth guard: redirects to /login when accessing /dashboard without cookie ✓. Authenticated access: user name 'Frontend Tester' visible in header ✓, welcome message 'Welcome back, Frontend.' ✓. Application management: created application via API appears in dashboard with FM-XXXXXX code ✓, 'Ready for Payment' badge ✓, 'Pay to confirm' button ✓. Payment flow: Razorpay checkout modal opens (verified via console logs showing requests to checkout.razorpay.com and api.razorpay.com) ✓. QR Ticket: after updating application to 'paid' status, dashboard shows 'Paid · Ticket Ready' badge ✓, 'View QR ticket' button ✓, clicking opens modal with QR code image ✓, ticket code FM-TKT-DEMO01 ✓, application code FM-5DB8A9 ✓, category 'Community Pass' ✓, attendee name 'Frontend Tester' ✓. Sign out: clicking 'Sign out' calls /api/auth/logout ✓, shows 'Signed out' toast ✓, redirects to home page ✓, subsequent /dashboard access redirects to /login ✓. All critical flows working correctly."
 
 metadata:
   created_by: "main_agent"
@@ -517,3 +520,72 @@ agent_communication:
       All backend APIs are working correctly. No critical issues found.
       
       Note: Full Google OAuth flow requires real Google account and was not tested (as per instructions).
+  - agent: "testing"
+    message: |
+      ✅ FULL FRONTEND FLOW TESTING COMPLETE - ALL TESTS PASSED
+      
+      Comprehensive end-to-end testing of the FounderMatch frontend completed via Playwright automation.
+      All critical user flows tested and verified working correctly.
+      
+      Test Results Summary:
+      
+      A. ✅ LANDING PAGE (no cookie)
+         - Hero section: "Pitch. Match. Build." title visible ✓
+         - "Apply for the next event" button visible ✓
+         - Categories section: 8 cards with correct prices (₹2,999, ₹2,499, ₹999, ₹499, ₹299, "By invite", "Bronze → Title") ✓
+      
+      A6. ✅ AI MATCHER
+         - Scrolled to #matcher section ✓
+         - Clicked "Find my 3 best matches" button ✓
+         - Returned 3 match cards with compatibility scores (%) ✓
+         - Each match shows name, role, location, tags, whyMatch text ✓
+      
+      A7. ✅ APPLY MODAL (3-step flow)
+         - Clicked "Apply for the next event" button ✓
+         - Step 1: Filled Name="Playwright Bot", Email="pw@foundermatch.dev", Location="Mumbai" → Continue ✓
+         - Step 2: Skipped optional fields → Continue ✓
+         - Step 3: Filled pitch → Submit ✓
+         - Success screen appeared with application code FM-116311 ✓
+      
+      B. ✅ AUTH GUARD
+         - Navigated to /dashboard without cookie → redirected to /login ✓
+         - Login page shows "Welcome back" title and "Continue with Google" button ✓
+      
+      C. ✅ DASHBOARD (with auth cookie)
+         - Set fm_session cookie with test user token ✓
+         - Navigated to /dashboard → accessed successfully ✓
+         - User name "Frontend Tester" visible in header ✓
+         - Welcome message "Welcome back, Frontend." visible ✓
+      
+      C5. ✅ APPLICATION CREATION
+         - Created application via API: name="Frontend Tester", email="fe-test@foundermatch.dev", category="Community Pass" ✓
+         - API returned applicationCode FM-5DB8A9 ✓
+         - Reloaded dashboard → application row appears ✓
+         - Shows FM-5DB8A9 code, "Ready for Payment" badge, "Pay to confirm" button ✓
+      
+      D. ✅ PAYMENT FLOW
+         - Clicked "Pay to confirm" button ✓
+         - Razorpay checkout modal opened (verified via console logs showing requests to checkout.razorpay.com and api.razorpay.com) ✓
+         - Modal displays payment amount correctly ✓
+         - Note: Did not complete actual payment (as per instructions)
+      
+      E. ✅ QR TICKET (simulated paid status)
+         - Updated application to status='paid' in MongoDB ✓
+         - Created ticket doc with ticketCode="FM-TKT-DEMO01" ✓
+         - Reloaded dashboard → badge shows "Paid · Ticket Ready" ✓
+         - "View QR ticket" button visible ✓
+         - Clicked button → QR ticket modal opened ✓
+         - Modal shows: QR code image ✓, ticket code FM-TKT-DEMO01 ✓, application code FM-5DB8A9 ✓, category "Community Pass" ✓, attendee "Frontend Tester" ✓
+         - Copy code and Save QR buttons present ✓
+      
+      F. ✅ SIGN OUT
+         - Clicked "Sign out" button ✓
+         - /api/auth/logout called successfully (200 response) ✓
+         - "Signed out" toast notification shown ✓
+         - Redirected to home page (/) ✓
+         - Subsequent /dashboard visit → redirected to /login ✓
+      
+      All critical frontend flows are working correctly. No major issues found.
+      Test data cleaned up successfully (deleted test user, applications, tickets).
+      
+      Screenshots captured at each critical stage for verification.
