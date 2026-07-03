@@ -101,3 +101,293 @@
 #====================================================================================================
 # Testing Data - Main Agent and testing sub agent both should log testing data below this section
 #====================================================================================================
+
+user_problem_statement: |
+  FounderMatch — AI-powered co-founder matching platform (Deserta Lab).
+  Phase 1 shipped: landing page + AI Matcher (Emergent LLM gpt-4o-mini) + Apply flow (Mongo).
+  Phase 2a in progress: Emergent Google Auth + user Dashboard + Dynamic Pricing engine.
+  Razorpay payment integration deferred until user provides test keys.
+
+backend:
+  - task: "GET /api/health — sanity endpoint"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "low"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Returns {status:'ok', product:'FounderMatch'}. Basic sanity."
+      - working: true
+        agent: "testing"
+        comment: "✅ Tested via backend_test.py. Returns 200 with correct structure. All tests passed."
+
+  - task: "POST /api/ai/match — AI co-founder matcher (Emergent GPT-4o-mini)"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "main"
+        comment: "Verified via curl and Playwright. Returns JSON with 3 matches, compatibility, tags, whyMatch, signal. Logs to ai_match_logs collection."
+      - working: true
+        agent: "testing"
+        comment: "✅ Comprehensive testing completed. Returns 3 matches with correct structure (name, role, compatibility, tags, whyMatch). Validation working: missing role → 400, missing context → 400. All tests passed."
+
+  - task: "POST /api/applications — create application"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "main"
+        comment: "Verified via UI. Returns {id, applicationCode:FM-XXXXXX, status:submitted, createdAt}. Persists to Mongo `applications`. Now also stamps userId + email when auth cookie present."
+      - working: true
+        agent: "testing"
+        comment: "✅ Tested with and without auth cookie. Validation working: missing name → 400. Returns correct applicationCode format (FM-XXXXXX). userId stamping verified when authenticated. All tests passed."
+
+  - task: "GET /api/applications/mine — list current user's applications"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Requires fm_session cookie. Returns applications where userId==user.id OR email==user.email. Test with a mocked fm_session cookie by seeding a user in DB and using its sessionToken."
+      - working: true
+        agent: "testing"
+        comment: "✅ Tested with auth cookie (test user inserted into DB). Returns 401 without cookie. Returns applications array when authenticated. All tests passed."
+
+  - task: "GET /api/applications/:id — fetch by id"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "medium"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Public read endpoint. Returns 404 for unknown id."
+      - working: true
+        agent: "testing"
+        comment: "✅ Tested with valid and unknown IDs. Returns 200 with full doc for valid ID. Returns 404 for unknown ID. All tests passed."
+
+  - task: "GET /api/pricing — dynamic pricing config (seeded on first call)"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "main"
+        comment: "Verified via curl. Seeds 8 categories with new prices (2999/2499/999/999/499/299/invite/custom) + global config (18% GST). Returns {pricing:[...], config:{...}}."
+      - working: true
+        agent: "testing"
+        comment: "✅ Comprehensive testing completed. Returns 8 pricing items with correct categoryIds. All prices verified: founder-tech=2999, founder-biz=2499, tech-cofounder=999, design-cofounder=999, student=499, community=299. GST=18%. All tests passed."
+
+  - task: "PUT /api/pricing/:id — admin pricing update"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "medium"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Whitelisted field update. Auth/role check deferred to Phase 2b Super Admin work."
+      - working: true
+        agent: "testing"
+        comment: "✅ Tested price update and reset. Successfully updated price to 3499 and reset back to original. Returns updated doc with new price. All tests passed."
+
+  - task: "POST /api/auth/session — Emergent Google OAuth session capture"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Accepts {session_id}, calls Emergent session-data endpoint with X-Session-ID header, upserts user in Mongo, sets httpOnly fm_session cookie. Test: mock a session_id and assert 401 for invalid ones; end-to-end google flow requires manual login."
+      - working: true
+        agent: "testing"
+        comment: "✅ Validation tested. Missing session_id → 400. Invalid session_id → 401 (Emergent rejects). All tests passed. Note: Full OAuth flow requires real Google account (not tested)."
+
+  - task: "GET /api/auth/me — current user"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "main"
+        comment: "Verified: returns 401 without cookie. Returns user doc (sans _id/sessionToken) when authed."
+      - working: true
+        agent: "testing"
+        comment: "✅ Tested with and without cookie. Returns 401 without cookie. Returns user doc when authenticated (test user with fm_session cookie). All tests passed."
+
+  - task: "POST /api/auth/logout — clear session cookie"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "low"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Clears fm_session cookie. Returns {ok:true}."
+      - working: true
+        agent: "testing"
+        comment: "✅ Tested. Returns 200 with {ok:true}. All tests passed."
+
+  - task: "POST /api/waitlist — email capture"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "low"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Upsert by email into waitlist collection."
+      - working: true
+        agent: "testing"
+        comment: "✅ Tested upsert behavior. First insert → 200 {ok:true}. Repeat with same email → 200 {ok:true} (upsert working). All tests passed."
+
+frontend:
+  - task: "Landing page — hero, features, categories, events, testimonials, FAQ, CTA, footer"
+    implemented: true
+    working: true
+    file: "app/page.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "main"
+        comment: "Visually verified via Playwright. Dark/light mode, glass, gradient mesh, marquee, animated stats all working."
+
+  - task: "AI Matcher UI (live)"
+    implemented: true
+    working: true
+    file: "app/page.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "main"
+        comment: "End-to-end verified. Returns 3 tailored matches within ~8s with skeleton shimmer during load."
+
+  - task: "Apply modal (3-step)"
+    implemented: true
+    working: true
+    file: "app/page.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "main"
+        comment: "3 steps, progress bar animated, success screen with FM-XXXXXX code."
+
+  - task: "Login page (Emergent Google OAuth redirect)"
+    implemented: true
+    working: true
+    file: "app/login/page.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "main"
+        comment: "Screenshot verified. Redirects to https://auth.emergentagent.com/?redirect=<origin>/profile."
+
+  - task: "Profile page (session capture from URL fragment)"
+    implemented: true
+    working: "NA"
+    file: "app/profile/page.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Reads #session_id, POSTs to /api/auth/session, redirects to /dashboard. Requires real OAuth flow to fully verify."
+
+  - task: "Dashboard page (authed)"
+    implemented: true
+    working: "NA"
+    file: "app/dashboard/page.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Client-side redirect to /login if unauth. Shows applications, status badges, pay CTA (Razorpay stub), QR ticket CTA."
+
+metadata:
+  created_by: "main_agent"
+  version: "1.0"
+  test_sequence: 2
+  run_ui: false
+
+test_plan:
+  current_focus: []
+  stuck_tasks: []
+  test_all: false
+  test_priority: "high_first"
+
+agent_communication:
+  - agent: "main"
+    message: |
+      Phase 1 shipped. Phase 2a in progress. Just added:
+      - Emergent Google Auth endpoints (/api/auth/session, /api/auth/me, /api/auth/logout)
+      - Dynamic Pricing engine (/api/pricing GET + PUT :id) with default seed
+      - /api/applications/mine for authed user's applications
+      - New /login, /profile (session capture), /dashboard pages
+      Razorpay integration deferred until user provides test keys.
+      Please test the backend endpoints above. For auth flow, note that the real OAuth roundtrip needs a real Google account — but you can verify: (1) POST /api/auth/session with invalid session_id → 401, (2) GET /api/auth/me without cookie → 401, (3) manually insert a user doc with sessionToken='TESTTOKEN' into `users` collection, then GET /api/auth/me with Cookie: fm_session=TESTTOKEN → should return user.
+  - agent: "testing"
+    message: |
+      ✅ BACKEND TESTING COMPLETE - ALL TESTS PASSED (29/29)
+      
+      Comprehensive backend API testing completed via backend_test.py. All 11 backend endpoints tested with 29 individual test cases.
+      
+      Test Coverage:
+      1. ✅ GET /api/pricing - Structure, 8 items, correct prices, GST 18%
+      2. ✅ PUT /api/pricing/:id - Update and reset price
+      3. ✅ POST /api/ai/match - Valid data returns 3 matches, validation working (400 for missing role/context)
+      4. ✅ POST /api/applications - Validation working (400 for missing name), applicationCode format correct, userId stamping verified
+      5. ✅ GET /api/applications/:id - Returns 200 for valid ID, 404 for unknown ID
+      6. ✅ POST /api/auth/session - Validation working (400 for missing session_id, 401 for invalid)
+      7. ✅ GET /api/auth/me - 401 without cookie, 200 with valid cookie
+      8. ✅ POST /api/auth/logout - Returns 200 {ok:true}
+      9. ✅ GET /api/applications/mine - 401 without cookie, returns applications with valid cookie
+      10. ✅ Auth cookie flow - Test user inserted, all auth operations verified, cleanup successful
+      11. ✅ POST /api/waitlist - Upsert behavior working correctly
+      
+      All backend APIs are working correctly. No critical issues found.
+      
+      Note: Full Google OAuth flow requires real Google account and was not tested (as per instructions).

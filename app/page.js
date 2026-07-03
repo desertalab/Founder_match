@@ -26,12 +26,12 @@ const PORTRAIT_1 = 'https://images.pexels.com/photos/27086922/pexels-photo-27086
 const PORTRAIT_2 = 'https://images.unsplash.com/photo-1507679799987-c73779587ccf';
 
 const CATEGORIES = [
-  { id: 'founder-tech', name: 'Founder — Technical Co-founder Needed', tier: 'Highest', price: '₹4,999', desc: 'For domain founders seeking a CTO / founding engineer.', icon: Rocket, popular: true },
-  { id: 'founder-biz',  name: 'Founder — Business Co-founder Needed', tier: 'High', price: '₹3,999', desc: 'For technical founders seeking a CEO / growth partner.', icon: TrendingUp },
-  { id: 'tech-cofounder', name: 'Technical Co-founder', tier: 'Low', price: '₹1,499', desc: 'Engineers open to joining ambitious 0→1 teams.', icon: Code2 },
-  { id: 'design-cofounder', name: 'Product / Design Co-founder', tier: 'Low', price: '₹1,499', desc: 'Product-minded designers ready to shape a brand from scratch.', icon: Palette },
-  { id: 'student', name: 'Student Founder', tier: 'Discounted', price: '₹799', desc: 'Verified student builders with a working prototype.', icon: GraduationCap },
-  { id: 'community', name: 'Community Pass', tier: 'Entry', price: '₹499', desc: 'Curious operators, angels-in-training, ecosystem folks.', icon: HeartHandshake },
+  { id: 'founder-tech', name: 'Founder Pass — Looking for Technical Co-founder', tier: 'Highest', price: '₹2,999', desc: 'For domain founders seeking a CTO / founding engineer.', icon: Rocket, popular: true },
+  { id: 'founder-biz',  name: 'Founder Pass — Looking for Business/Product Co-founder', tier: 'High', price: '₹2,499', desc: 'For technical founders seeking a CEO / growth partner.', icon: TrendingUp },
+  { id: 'tech-cofounder', name: 'Technical Co-founder Pass', tier: 'Low', price: '₹999', desc: 'Engineers open to joining ambitious 0→1 teams.', icon: Code2 },
+  { id: 'design-cofounder', name: 'Product & Design Co-founder Pass', tier: 'Low', price: '₹999', desc: 'Product-minded designers ready to shape a brand from scratch.', icon: Palette },
+  { id: 'student', name: 'Student Founder Pass', tier: 'Discounted', price: '₹499', desc: 'Verified student builders with a working prototype.', icon: GraduationCap },
+  { id: 'community', name: 'Community Pass', tier: 'Entry', price: '₹299', desc: 'Curious operators, angels-in-training, ecosystem folks.', icon: HeartHandshake },
   { id: 'investor', name: 'Investor Pass', tier: 'Invite Only', price: 'By invite', desc: 'Angels, syndicate leads, and micro-VCs. Screened admission.', icon: Wallet },
   { id: 'sponsor', name: 'Sponsor', tier: 'Custom', price: 'Bronze → Title', desc: 'Put your brand in front of India\'s next Series-A cohort.', icon: Trophy },
 ];
@@ -103,9 +103,11 @@ function ThemeToggle() {
 
 function Nav({ onApply }) {
   const [scrolled, setScrolled] = useState(false);
+  const [user, setUser] = useState(null);
   useEffect(() => {
     const on = () => setScrolled(window.scrollY > 12);
     on(); window.addEventListener('scroll', on);
+    fetch('/api/auth/me').then(r => r.ok ? r.json() : null).then(u => u && !u.error && setUser(u)).catch(()=>{});
     return () => window.removeEventListener('scroll', on);
   }, []);
   return (
@@ -128,6 +130,14 @@ function Nav({ onApply }) {
           </nav>
           <div className="flex items-center gap-2">
             <ThemeToggle />
+            {user ? (
+              <a href="/dashboard" className="flex items-center gap-2 rounded-full glass px-2 py-1 hover:bg-card/70 transition-colors">
+                {user.picture ? <img src={user.picture} className="w-7 h-7 rounded-full" alt={user.name} /> : <div className="w-7 h-7 rounded-full bg-secondary" />}
+                <span className="hidden sm:inline text-sm pr-1">Dashboard</span>
+              </a>
+            ) : (
+              <a href="/login" className="hidden sm:inline text-sm text-muted-foreground hover:text-foreground px-3">Sign in</a>
+            )}
             <Button size="sm" onClick={onApply} className="rounded-full h-9 px-4 shadow-lg shadow-primary/20">
               Apply <ArrowRight className="w-3.5 h-3.5 ml-1" />
             </Button>
