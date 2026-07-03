@@ -12,6 +12,7 @@ const NAV = [
   { href: '/admin/applications', label: 'Applications',  icon: FileText },
   { href: '/admin/interviews',   label: 'Interviews',    icon: Video },
   { href: '/admin/events',       label: 'Events',        icon: Calendar },
+  { href: '/admin/attendance',   label: 'Live attendance', icon: Ticket },
   { href: '/admin/pricing',      label: 'Pricing',       icon: Tag },
   { href: '/admin/coupons',      label: 'Coupons',       icon: BadgePercent },
   { href: '/admin/payments',     label: 'Payments',      icon: IndianRupee },
@@ -19,6 +20,7 @@ const NAV = [
   { href: '/admin/users',        label: 'Users',         icon: Users },
   { href: '/admin/waitlist',     label: 'Waitlist',      icon: Mail },
   { href: '/admin/audit',        label: 'Audit log',     icon: ScrollText },
+  { href: '/admin/security',     label: 'Security',      icon: ShieldCheck },
 ];
 
 export default function AdminLayout({ children }) {

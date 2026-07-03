@@ -876,6 +876,126 @@ backend:
         agent: "testing"
         comment: "✅ All tests passed. No cookie → 403 for all admin endpoints (events, interviews, coupons, audit, exports) ✓. Non-admin cookie → 403 for all admin endpoints ✓. Admin guard working correctly ✓. All tests passed."
 
+  - task: "GET /api/discover — approved/paid applicants discovery"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Phase 2d: Returns approved/paid applicants (minus current user). Optional ?category filter. Requires fm_session cookie."
+      - working: true
+        agent: "testing"
+        comment: "✅ All tests passed (4/4). Without cookie → 401 ✓. With Kabir's cookie → 200 with people array, Jane present, Kabir excluded (self) ✓. All required fields present (applicationId, applicationCode, name, email, category, categoryId, location, stage, pitch, linkedin, github) ✓. Category filter ?category=tech-cofounder → only Jane returned ✓. With Jane's cookie → Kabir present, Jane excluded ✓. All tests passed."
+
+  - task: "POST /api/matches/request — send match request"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Phase 2d: Send match request to another applicant. Accepts {toApplicationId, message}. Returns 400 if duplicate pending/accepted."
+      - working: true
+        agent: "testing"
+        comment: "✅ All tests passed (5/5). Without cookie → 401 ✓. Missing toApplicationId → 400 ✓. Unknown toApplicationId → 404 ✓. Kabir → Jane with message → 200, returns id/fromEmail/toEmail/status:pending ✓. Duplicate request (Kabir → Jane again while pending) → 400 'already requested' ✓. All tests passed."
+
+  - task: "GET /api/matches/mine — list user's match requests"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Phase 2d: Returns {incoming, outgoing} match requests for current user."
+      - working: true
+        agent: "testing"
+        comment: "✅ All tests passed (2/2). As Kabir → outgoing has 1 (to Jane), incoming has 0 ✓. As Jane → incoming has 1 (from Kabir), outgoing has 0 ✓. All tests passed."
+
+  - task: "PATCH /api/matches/:id — accept/decline match request"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Phase 2d: Accepts {status:'accepted'|'declined'}. Only recipient (toEmail) can update."
+      - working: true
+        agent: "testing"
+        comment: "✅ All tests passed (4/4). Missing/invalid status → 400 ✓. Kabir tries to PATCH his own outgoing (he's not the recipient) → 403 ✓. Jane PATCHes with status:'accepted' → 200 ✓. Verify status updated in GET /matches/mine → status='accepted', decidedAt present ✓. All tests passed."
+
+  - task: "POST /api/messages — send message"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Phase 2d: Send message to another user. Accepts {toEmail, text}. Returns saved message with threadId."
+      - working: true
+        agent: "testing"
+        comment: "✅ All tests passed (3/3). Without cookie → 401 ✓. Missing fields → 400 ✓. Kabir → Jane → 200, returns id/threadId/sentAt, threadId='jane@fm.dev|kabir@desertalab.com' (sorted alphabetically) ✓. Jane → Kabir → 200, same threadId ✓. All tests passed."
+
+  - task: "GET /api/messages/threads — list message threads"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Phase 2d: Returns threads grouped by other-party, with unread count."
+      - working: true
+        agent: "testing"
+        comment: "✅ All tests passed (2/2). As Kabir → 1 thread with otherEmail='jane@fm.dev', lastMessage='Hi back...' (most recent), unread=1 ✓. After Kabir reads thread → unread=0 ✓. All tests passed."
+
+  - task: "GET /api/messages/thread/:otherEmail — get thread messages"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Phase 2d: Returns messages sorted asc + auto-marks as read."
+      - working: true
+        agent: "testing"
+        comment: "✅ All tests passed (3/3). GET /api/messages/thread/jane%40fm.dev as Kabir → 2 messages in ascending order (Kabir's first, then Jane's) ✓. Auto-marks messages as read ✓. GET /api/messages/thread/kabir%40desertalab.com as Jane → 2 messages, both marked as read for Jane ✓. All tests passed."
+
+  - task: "GET /api/attendance/live — live attendance stats"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Phase 2d: Admin endpoint. Returns {total, checkedIn, notCheckedIn, rate, recent[20]}."
+      - working: true
+        agent: "testing"
+        comment: "✅ All tests passed (3/3). Without cookie → 403 ✓. With non-admin (Jane) cookie → 403 ✓. With admin (Kabir) cookie → 200 with all required fields (total, checkedIn, notCheckedIn, rate 0-100, recent array) ✓. All tests passed."
+
 frontend:
   - task: "Landing page — hero, features, categories, events, testimonials, FAQ, CTA, footer"
     implemented: true
@@ -981,15 +1101,21 @@ agent_communication:
       - Waitlist (upsert). No critical issues.
   - agent: "main"
     message: |
-      Phase 2c added: interviews, events CRUD, coupons + payment integration, CSV exports, audit log. Also updated /events page to fetch dynamic events from API. Please test all new endpoints:
-      Public: GET /api/events (returns published only), POST /api/coupons/validate (with EARLYBIRD25).
-      Admin (with fm_session cookie for admin user):
-      - Events CRUD: GET/POST/PATCH/DELETE /api/admin/events
-      - Interviews: GET/POST/PATCH /api/admin/interviews (POST auto-updates linked application status='interview_scheduled'; PATCH with decision:'approved' or 'rejected' propagates back to application status)
-      - Coupons: GET/POST/PATCH/DELETE /api/admin/coupons
-      - CSV Exports: GET /api/admin/exports/{revenue|applications|tickets|attendance}.csv (should return text/csv)
-      - Audit: GET /api/admin/audit — verify entries auto-appended on interview.create, event.create, coupon.create, application.update, user.update
-      - Coupon integration in payment: POST /api/payments/create-order with {applicationId, couponCode:"EARLYBIRD25"} → order total reduced by 25%, response includes breakdown.couponCode and breakdown.discount.
+      Phase 2d added: messaging + match requests + live attendance. Also added /admin/security placeholder page (2FA deferred). Please test:
+      
+      Public/User endpoints (require fm_session cookie for logged-in user):
+      - GET /api/discover — approved/paid applicants (minus me). Optional ?category filter.
+      - POST /api/matches/request — {toApplicationId, message}. Returns 400 if duplicate pending/accepted.
+      - GET /api/matches/mine — returns {incoming, outgoing}.
+      - PATCH /api/matches/:id — {status:'accepted'|'declined'}. Only recipient (toEmail) can update.
+      - GET /api/messages/threads — grouped by other-party, with unread count.
+      - GET /api/messages/thread/:otherEmail — messages sorted asc + auto-marks as read.
+      - POST /api/messages — {toEmail, text}. Returns saved message.
+      
+      Admin endpoint:
+      - GET /api/attendance/live — 403 without admin. Returns {total, checkedIn, notCheckedIn, rate, recent[20]}.
+      
+      Cross-user scenario: seed two users (kabir admin + jane user) each with their sessionToken. Create an approved application owned by jane. As kabir: POST /discover (jane appears). POST /matches/request (kabir → jane). As jane: GET /matches/mine (incoming=1). PATCH /matches/:id (accepted). POST /messages both directions. GET /messages/threads (each sees the other). GET /messages/thread/... (messages appear).
   - agent: "testing"
     message: |
       ✅ BACKEND TESTING COMPLETE - ALL TESTS PASSED (29/29)
@@ -1262,4 +1388,70 @@ agent_communication:
       - Seeded EARLYBIRD25 coupon (25% discount)
       - Seeded 4 events (3 published, 1 draft)
       - All test data cleaned up after testing
+  - agent: "testing"
+    message: |
+      ✅ PHASE 2D BACKEND TESTING COMPLETE - ALL TESTS PASSED (26/26)
+      
+      Comprehensive testing of Phase 2d backend endpoints completed via backend_test_phase2d.py.
+      All 6 endpoint groups tested with 26 individual test cases covering all scenarios.
+      
+      Test Coverage:
+      
+      1. ✅ GET /api/discover (4/4 passed)
+         - Without cookie → 401 ✓
+         - With Kabir's cookie → 200 with people array ✓
+         - Jane present with all required fields (applicationId, applicationCode, name, email, category, categoryId, location, stage, pitch, linkedin, github) ✓
+         - Kabir excluded (self) ✓
+         - Category filter ?category=tech-cofounder → only Jane returned ✓
+         - With Jane's cookie → Kabir present, Jane excluded ✓
+      
+      2. ✅ POST /api/matches/request (5/5 passed)
+         - Without cookie → 401 ✓
+         - Missing toApplicationId → 400 ✓
+         - Unknown toApplicationId → 404 ✓
+         - Kabir → Jane with message → 200, returns id/fromEmail/toEmail/status:pending ✓
+         - Duplicate request (Kabir → Jane again while pending) → 400 'already requested' ✓
+      
+      3. ✅ GET /api/matches/mine (2/2 passed)
+         - As Kabir → outgoing has 1 (to Jane), incoming has 0 ✓
+         - As Jane → incoming has 1 (from Kabir), outgoing has 0 ✓
+      
+      4. ✅ PATCH /api/matches/:id (4/4 passed)
+         - Missing/invalid status → 400 ✓
+         - Kabir tries to PATCH his own outgoing (he's not the recipient) → 403 ✓
+         - Jane PATCHes with status:'accepted' → 200 ✓
+         - Verify status updated in GET /matches/mine → status='accepted', decidedAt present ✓
+      
+      5. ✅ Messages (8/8 passed)
+         - POST /messages without cookie → 401 ✓
+         - POST /messages with missing fields → 400 ✓
+         - Kabir → Jane: POST /messages → 200, returns id/threadId/sentAt ✓
+         - ThreadId='jane@fm.dev|kabir@desertalab.com' (sorted alphabetically) ✓
+         - Jane → Kabir: POST /messages → 200, same threadId ✓
+         - GET /api/messages/threads as Kabir → 1 thread with otherEmail='jane@fm.dev', lastMessage='Hi back...', unread=1 ✓
+         - GET /api/messages/thread/jane%40fm.dev as Kabir → 2 messages in ascending order (Kabir's first, then Jane's) ✓
+         - After Kabir reads → unread=0 ✓
+         - GET /api/messages/thread/kabir%40desertalab.com as Jane → 2 messages, both marked as read for Jane ✓
+      
+      6. ✅ GET /api/attendance/live (3/3 passed)
+         - Without cookie → 403 ✓
+         - With non-admin (Jane) cookie → 403 ✓
+         - With admin (Kabir) cookie → 200 with all required fields (total, checkedIn, notCheckedIn, rate 0-100, recent array) ✓
+      
+      All Phase 2d backend endpoints are working correctly with proper authentication,
+      authorization, data validation, thread management, and database persistence. No critical issues found.
+      
+      Test setup:
+      - Admin user: kabir@desertalab.com with sessionToken KABIR_TOK
+      - Regular user: jane@fm.dev with sessionToken JANE_TOK
+      - Jane's approved application (tech-cofounder category)
+      - Kabir's approved application (founder-tech category)
+      - All test data cleaned up after testing
+      
+      Key features verified:
+      - Discover endpoint correctly filters out self and supports category filtering
+      - Match requests prevent duplicates and enforce recipient-only updates
+      - Messaging system creates sorted threadIds and tracks unread counts
+      - Auto-marking messages as read when thread is accessed
+      - Live attendance endpoint properly restricted to admin users
 

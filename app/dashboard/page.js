@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Sparkles, LogOut, ArrowRight, QrCode, Clock, CheckCircle2, XCircle, CreditCard, User as UserIcon, Loader2, MapPin, Calendar, Copy, Download } from 'lucide-react';
+import { Sparkles, LogOut, ArrowRight, QrCode, Clock, CheckCircle2, XCircle, CreditCard, User as UserIcon, Loader2, MapPin, Calendar, Copy, Download, Users, MessageSquare } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -204,6 +204,8 @@ export default function DashboardPage() {
             <span className="hidden sm:inline text-[10px] uppercase tracking-widest text-muted-foreground border-l hairline pl-2 ml-1">Dashboard</span>
           </Link>
           <div className="flex items-center gap-3">
+            <Link href="/dashboard/matches" className="hidden sm:flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"><Users className="w-4 h-4" />Matches</Link>
+            <Link href="/dashboard/messages" className="hidden sm:flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"><MessageSquare className="w-4 h-4" />Messages</Link>
             <div className="flex items-center gap-2 text-sm">
               {user?.picture ? <img src={user.picture} className="w-8 h-8 rounded-full" alt={user.name} /> : <div className="w-8 h-8 rounded-full bg-secondary grid place-items-center"><UserIcon className="w-4 h-4" /></div>}
               <span className="hidden sm:inline">{user?.name}</span>

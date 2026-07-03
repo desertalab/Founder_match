@@ -763,6 +763,164 @@ Rules: Names sound global. Roles concrete/impressive. whyMatch references user c
       return NextResponse.json({ error: 'admin route not found', route }, { status: 404 });
     }
 
+    // ---------- DISCOVER + MATCHING ----------
+    if (method === 'GET' && route === '/discover') {
+      const me = await getCurrentUser();
+      if (!me) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+      const url = new URL(request.url);
+      const categoryFilter = url.searchParams.get('category');
+      const db = await getDb();
+      const query = { status: { $in: ['approved', 'paid'] } };
+      if (categoryFilter) query.categoryId = categoryFilter;
+      const apps = await db.collection('applications').find(query).sort({ createdAt: -1 }).limit(60).toArray();
+      const byEmail = {};
+      for (const a of apps) {
+        if ((a.email || '').toLowerCase() === (me.email || '').toLowerCase()) continue;
+        if (!byEmail[a.email]) byEmail[a.email] = a;
+      }
+      const list = Object.values(byEmail).map(a => ({
+        applicationId: a.id, applicationCode: a.applicationCode,
+        name: a.name, email: a.email, category: a.category, categoryId: a.categoryId,
+        location: a.location, stage: a.stage, pitch: a.pitch,
+        linkedin: a.linkedin, github: a.github,
+      }));
+      return NextResponse.json({ people: list });
+    }
+
+    if (method === 'POST' && route === '/matches/request') {
+      const me = await getCurrentUser();
+      if (!me) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+      const { toApplicationId, message } = await request.json();
+      if (!toApplicationId) return NextResponse.json({ error: 'toApplicationId required' }, { status: 400 });
+      const db = await getDb();
+      const toApp = await db.collection('applications').findOne({ id: toApplicationId });
+      if (!toApp) return NextResponse.json({ error: 'target not found' }, { status: 404 });
+      const existing = await db.collection('match_requests').findOne({
+        fromEmail: me.email, toEmail: toApp.email, status: { $in: ['pending','accepted'] },
+      });
+      if (existing) return NextResponse.json({ error: 'already requested' }, { status: 400 });
+      const id = uuidv4();
+      const doc = {
+        _id: id, id,
+        fromUserId: me.id, fromEmail: me.email, fromName: me.name, fromPicture: me.picture,
+        toApplicationId, toEmail: toApp.email, toName: toApp.name, toCategory: toApp.category,
+        message: message || '', status: 'pending', createdAt: new Date(),
+      };
+      await db.collection('match_requests').insertOne(doc);
+      const { _id, ...rest } = doc;
+      return NextResponse.json(rest);
+    }
+
+    if (method === 'GET' && route === '/matches/mine') {
+      const me = await getCurrentUser();
+      if (!me) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+      const db = await getDb();
+      const [outgoing, incoming] = await Promise.all([
+        db.collection('match_requests').find({ fromEmail: me.email }).sort({ createdAt: -1 }).toArray(),
+        db.collection('match_requests').find({ toEmail: me.email }).sort({ createdAt: -1 }).toArray(),
+      ]);
+      return NextResponse.json({
+        outgoing: outgoing.map(({ _id, ...r }) => r),
+        incoming: incoming.map(({ _id, ...r }) => r),
+      });
+    }
+
+    if (method === 'PATCH' && route.startsWith('/matches/')) {
+      const me = await getCurrentUser();
+      if (!me) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+      const id = route.split('/matches/')[1];
+      const { status } = await request.json();
+      if (!['accepted','declined'].includes(status)) return NextResponse.json({ error: 'invalid status' }, { status: 400 });
+      const db = await getDb();
+      const mr = await db.collection('match_requests').findOne({ id });
+      if (!mr) return NextResponse.json({ error: 'not found' }, { status: 404 });
+      if (mr.toEmail !== me.email) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+      await db.collection('match_requests').updateOne({ id }, { $set: { status, decidedAt: new Date() } });
+      return NextResponse.json({ ok: true, status });
+    }
+
+    // ---------- MESSAGING ----------
+    const threadOf = (a, b) => [a.toLowerCase(), b.toLowerCase()].sort().join('|');
+
+    if (method === 'GET' && route === '/messages/threads') {
+      const me = await getCurrentUser();
+      if (!me) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+      const db = await getDb();
+      const msgs = await db.collection('messages')
+        .find({ $or: [{ fromEmail: me.email }, { toEmail: me.email }] })
+        .sort({ sentAt: -1 }).toArray();
+      const threads = {};
+      for (const m of msgs) {
+        const other = m.fromEmail === me.email ? m.toEmail : m.fromEmail;
+        if (!threads[other]) {
+          threads[other] = {
+            otherEmail: other,
+            otherName: m.fromEmail === me.email ? m.toName : m.fromName,
+            otherPicture: m.fromEmail === me.email ? m.toPicture : m.fromPicture,
+            lastMessage: m.text, lastAt: m.sentAt, unread: 0,
+          };
+        }
+        if (m.toEmail === me.email && !m.readAt) threads[other].unread += 1;
+      }
+      return NextResponse.json({ threads: Object.values(threads) });
+    }
+
+    if (method === 'GET' && route.startsWith('/messages/thread/')) {
+      const me = await getCurrentUser();
+      if (!me) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+      const other = decodeURIComponent(route.split('/messages/thread/')[1]);
+      const tid = threadOf(me.email, other);
+      const db = await getDb();
+      const msgs = await db.collection('messages').find({ threadId: tid }).sort({ sentAt: 1 }).toArray();
+      await db.collection('messages').updateMany(
+        { threadId: tid, toEmail: me.email, readAt: null },
+        { $set: { readAt: new Date() } }
+      );
+      return NextResponse.json({ messages: msgs.map(({ _id, ...r }) => r) });
+    }
+
+    if (method === 'POST' && route === '/messages') {
+      const me = await getCurrentUser();
+      if (!me) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+      const { toEmail, text } = await request.json();
+      if (!toEmail || !text) return NextResponse.json({ error: 'toEmail and text required' }, { status: 400 });
+      const db = await getDb();
+      const to = await db.collection('users').findOne({ email: toEmail.toLowerCase() });
+      const toApp = await db.collection('applications').findOne({ email: toEmail.toLowerCase() });
+      const toName = to?.name || toApp?.name || toEmail;
+      const toPicture = to?.picture || '';
+      const id = uuidv4();
+      const doc = {
+        _id: id, id,
+        threadId: threadOf(me.email, toEmail),
+        fromUserId: me.id, fromEmail: me.email, fromName: me.name, fromPicture: me.picture,
+        toEmail: toEmail.toLowerCase(), toName, toPicture,
+        text, readAt: null, sentAt: new Date(),
+      };
+      await db.collection('messages').insertOne(doc);
+      const { _id, ...rest } = doc;
+      return NextResponse.json(rest);
+    }
+
+    // ---------- ADMIN: LIVE ATTENDANCE ----------
+    if (method === 'GET' && route === '/attendance/live') {
+      const admin = await requireAdmin();
+      if (!admin) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+      const db = await getDb();
+      const [total, checkedIn, recent] = await Promise.all([
+        db.collection('tickets').countDocuments(),
+        db.collection('tickets').countDocuments({ checkedIn: true }),
+        db.collection('tickets').find({ checkedIn: true }).sort({ checkedInAt: -1 }).limit(20).toArray(),
+      ]);
+      return NextResponse.json({
+        total, checkedIn, notCheckedIn: total - checkedIn,
+        rate: total ? Math.round((checkedIn / total) * 100) : 0,
+        recent: recent.map(({ _id, ...r }) => r),
+      });
+    }
+
+
+
     return NextResponse.json({ error: 'Not found', route, method }, { status: 404 });
   } catch (err) {
     console.error('[API]', err);
