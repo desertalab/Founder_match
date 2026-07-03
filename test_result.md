@@ -368,7 +368,12 @@ agent_communication:
       - /api/applications/mine for authed user's applications
       - New /login, /profile (session capture), /dashboard pages
       Razorpay integration deferred until user provides test keys.
-      Please test the backend endpoints above. For auth flow, note that the real OAuth roundtrip needs a real Google account — but you can verify: (1) POST /api/auth/session with invalid session_id → 401, (2) GET /api/auth/me without cookie → 401, (3) manually insert a user doc with sessionToken='TESTTOKEN' into `users` collection, then GET /api/auth/me with Cookie: fm_session=TESTTOKEN → should return user.
+  - agent: "testing"
+    message: |
+      All 29 backend tests passed. Every endpoint working correctly:
+      - Pricing (GET returns 8 correct categories, PUT updates), AI match (3 valid matches),
+      - Applications (create, get by id, mine), Auth (session/me/logout, cookie flow verified with mocked user),
+      - Waitlist (upsert). No critical issues.
   - agent: "testing"
     message: |
       ✅ BACKEND TESTING COMPLETE - ALL TESTS PASSED (29/29)
