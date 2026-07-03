@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import Link from 'next/link';
-import { Sparkles, LayoutDashboard, FileText, Users, IndianRupee, Ticket, Tag, Mail, LogOut, Loader2, ExternalLink, ShieldCheck } from 'lucide-react';
+import { Sparkles, LayoutDashboard, FileText, Users, IndianRupee, Ticket, Tag, Mail, LogOut, Loader2, ExternalLink, ShieldCheck, Calendar, Video, ScrollText, BadgePercent } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
@@ -10,11 +10,15 @@ import { toast } from 'sonner';
 const NAV = [
   { href: '/admin',              label: 'Overview',      icon: LayoutDashboard },
   { href: '/admin/applications', label: 'Applications',  icon: FileText },
+  { href: '/admin/interviews',   label: 'Interviews',    icon: Video },
+  { href: '/admin/events',       label: 'Events',        icon: Calendar },
   { href: '/admin/pricing',      label: 'Pricing',       icon: Tag },
+  { href: '/admin/coupons',      label: 'Coupons',       icon: BadgePercent },
   { href: '/admin/payments',     label: 'Payments',      icon: IndianRupee },
   { href: '/admin/tickets',      label: 'Tickets',       icon: Ticket },
   { href: '/admin/users',        label: 'Users',         icon: Users },
   { href: '/admin/waitlist',     label: 'Waitlist',      icon: Mail },
+  { href: '/admin/audit',        label: 'Audit log',     icon: ScrollText },
 ];
 
 export default function AdminLayout({ children }) {

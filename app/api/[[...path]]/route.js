@@ -212,16 +212,15 @@ Rules: Names sound global. Roles concrete/impressive. whyMatch references user c
     }
 
     // ---------- PAYMENTS (Razorpay) ----------
-    // POST /api/payments/create-order  { applicationId }
+    // POST /api/payments/create-order  { applicationId, couponCode? }
     if (method === 'POST' && route === '/payments/create-order') {
-      const { applicationId } = await request.json();
+      const { applicationId, couponCode } = await request.json();
       if (!applicationId) return NextResponse.json({ error: 'applicationId required' }, { status: 400 });
       const db = await getDb();
       const app = await db.collection('applications').findOne({ id: applicationId });
       if (!app) return NextResponse.json({ error: 'application not found' }, { status: 404 });
       if (app.status === 'paid') return NextResponse.json({ error: 'already paid' }, { status: 400 });
 
-      // Resolve price from dynamic pricing collection
       await seedPricingIfEmpty(db);
       let pricing = null;
       if (app.categoryId) pricing = await db.collection('pricing').findOne({ categoryId: app.categoryId });
@@ -231,9 +230,19 @@ Rules: Names sound global. Roles concrete/impressive. whyMatch references user c
         return NextResponse.json({ error: 'This category cannot be paid online. Contact the team.' }, { status: 400 });
       }
       const cfg = await db.collection('config').findOne({ _id: 'global' }) || DEFAULT_GLOBAL_CONFIG;
-      const baseAmount = pricing.price; // INR
-      const gstAmount = Math.round(baseAmount * (cfg.gstPercent || 0)) / 100;
-      const totalAmount = Math.round((baseAmount + gstAmount) * 100); // paise
+      let baseAmount = pricing.price;
+      let discount = 0;
+      let couponApplied = null;
+      if (couponCode) {
+        const c = await db.collection('coupons').findOne({ code: couponCode.toUpperCase(), active: true });
+        if (c && (!c.expiresAt || new Date(c.expiresAt) > new Date()) && (!c.usageLimit || (c.usedCount||0) < c.usageLimit) && (!c.appliesTo?.length || c.appliesTo.includes(app.categoryId))) {
+          discount = c.type === 'percent' ? Math.round(baseAmount * (c.value / 100)) : Math.min(c.value, baseAmount);
+          couponApplied = { code: c.code, type: c.type, value: c.value, discount };
+        }
+      }
+      const discountedBase = Math.max(0, baseAmount - discount);
+      const gstAmount = Math.round(discountedBase * (cfg.gstPercent || 0)) / 100;
+      const totalAmount = Math.round((discountedBase + gstAmount) * 100);
 
       const keyId = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
       const keySecret = process.env.RAZORPAY_KEY_SECRET;
@@ -245,15 +254,8 @@ Rules: Names sound global. Roles concrete/impressive. whyMatch references user c
         method: 'POST',
         headers: { Authorization: `Basic ${authString}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          amount: totalAmount,
-          currency: 'INR',
-          receipt,
-          notes: {
-            applicationId: app.id,
-            applicationCode: app.applicationCode,
-            category: app.category,
-            email: app.email,
-          },
+          amount: totalAmount, currency: 'INR', receipt,
+          notes: { applicationId: app.id, applicationCode: app.applicationCode, category: app.category, email: app.email, coupon: couponApplied?.code || '' },
         }),
       });
       const orderData = await rzRes.json();
@@ -262,34 +264,30 @@ Rules: Names sound global. Roles concrete/impressive. whyMatch references user c
         return NextResponse.json({ error: orderData?.error?.description || 'razorpay error' }, { status: 502 });
       }
 
-      // Persist a payment record
       const payment = {
-        _id: uuidv4(),
-        id: uuidv4(),
-        applicationId: app.id,
-        userId: app.userId || null,
-        email: app.email,
+        _id: uuidv4(), id: uuidv4(),
+        applicationId: app.id, userId: app.userId || null, email: app.email,
         razorpayOrderId: orderData.id,
         amount: totalAmount,
-        baseAmount, gstAmount,
+        baseAmount, discount, discountedBase, gstAmount,
         gstPercent: cfg.gstPercent || 0,
-        currency: 'INR',
-        status: 'created',
-        receipt,
-        category: app.category,
-        categoryId: app.categoryId || pricing.categoryId,
+        couponCode: couponApplied?.code || null,
+        currency: 'INR', status: 'created', receipt,
+        category: app.category, categoryId: app.categoryId || pricing.categoryId,
         createdAt: new Date(),
       };
       await db.collection('payments').insertOne(payment);
 
+      // Increment coupon usage (optimistic)
+      if (couponApplied) {
+        await db.collection('coupons').updateOne({ code: couponApplied.code }, { $inc: { usedCount: 1 } });
+      }
+
       return NextResponse.json({
-        orderId: orderData.id,
-        amount: orderData.amount,
-        currency: orderData.currency,
-        keyId,
-        applicationCode: app.applicationCode,
+        orderId: orderData.id, amount: orderData.amount, currency: orderData.currency,
+        keyId, applicationCode: app.applicationCode,
         prefill: { name: app.name, email: app.email },
-        breakdown: { baseAmount, gstAmount, total: totalAmount / 100 },
+        breakdown: { baseAmount, discount, discountedBase, gstAmount, total: totalAmount / 100, couponCode: couponApplied?.code || null },
       });
     }
 
@@ -392,11 +390,53 @@ Rules: Names sound global. Roles concrete/impressive. whyMatch references user c
       return NextResponse.json({ received: true });
     }
 
+    // ---------- COUPONS (public validate) ----------
+    if (method === 'POST' && route === '/coupons/validate') {
+      const { code, amount, categoryId } = await request.json();
+      if (!code) return NextResponse.json({ valid: false, error: 'code required' }, { status: 400 });
+      const db = await getDb();
+      const c = await db.collection('coupons').findOne({ code: code.toUpperCase(), active: true });
+      if (!c) return NextResponse.json({ valid: false, error: 'invalid code' }, { status: 404 });
+      if (c.expiresAt && new Date(c.expiresAt) < new Date()) return NextResponse.json({ valid: false, error: 'expired' }, { status: 400 });
+      if (c.usageLimit && (c.usedCount || 0) >= c.usageLimit) return NextResponse.json({ valid: false, error: 'usage limit reached' }, { status: 400 });
+      if (c.appliesTo && c.appliesTo.length && categoryId && !c.appliesTo.includes(categoryId)) {
+        return NextResponse.json({ valid: false, error: 'not applicable to this category' }, { status: 400 });
+      }
+      const base = Number(amount) || 0;
+      const discount = c.type === 'percent' ? Math.round(base * (c.value / 100)) : Math.min(c.value, base);
+      return NextResponse.json({
+        valid: true, code: c.code, type: c.type, value: c.value,
+        discount, finalAmount: Math.max(0, base - discount),
+      });
+    }
+
+    // ---------- EVENTS (public list) ----------
+    if (method === 'GET' && route === '/events') {
+      const db = await getDb();
+      const list = await db.collection('events').find({ status: { $ne: 'draft' } }).sort({ date: 1 }).toArray();
+      return NextResponse.json({ events: list.map(({ _id, ...r }) => r) });
+    }
+
     // ---------- ADMIN ENDPOINTS ----------
     if (route.startsWith('/admin/')) {
       const admin = await requireAdmin();
       if (!admin) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
       const db = await getDb();
+
+      // Audit log helper
+      const audit = async (action, target, meta = {}) => {
+        try {
+          await db.collection('audit_logs').insertOne({
+            _id: uuidv4(),
+            id: uuidv4(),
+            actorId: admin.id,
+            actorEmail: admin.email,
+            action, target,
+            meta,
+            at: new Date(),
+          });
+        } catch {}
+      };
 
       // GET /api/admin/overview
       if (method === 'GET' && route === '/admin/overview') {
@@ -453,6 +493,7 @@ Rules: Names sound global. Roles concrete/impressive. whyMatch references user c
         if (body.status) $set.status = body.status;
         if ('adminNotes' in body) $set.adminNotes = body.adminNotes;
         await db.collection('applications').updateOne({ id }, { $set });
+        await audit('application.update', id, { status: body.status, notes: !!body.adminNotes });
         const doc = await db.collection('applications').findOne({ id });
         const { _id, ...rest } = doc || {};
         return NextResponse.json(rest);
@@ -472,6 +513,7 @@ Rules: Names sound global. Roles concrete/impressive. whyMatch references user c
         if (body.role) $set.role = body.role;
         if ('banned' in body) $set.banned = !!body.banned;
         await db.collection('users').updateOne({ id }, { $set });
+        await audit('user.update', id, $set);
         return NextResponse.json({ ok: true });
       }
 
@@ -523,6 +565,199 @@ Rules: Names sound global. Roles concrete/impressive. whyMatch references user c
       if (method === 'GET' && route === '/admin/waitlist') {
         const list = await db.collection('waitlist').find({}).sort({ createdAt: -1 }).limit(500).toArray();
         return NextResponse.json({ waitlist: list.map(({ _id, ...r }) => r) });
+      }
+
+      // ---------- ADMIN: EVENTS ----------
+      if (method === 'GET' && route === '/admin/events') {
+        const list = await db.collection('events').find({}).sort({ date: 1 }).toArray();
+        return NextResponse.json({ events: list.map(({ _id, ...r }) => r) });
+      }
+      if (method === 'POST' && route === '/admin/events') {
+        const b = await request.json();
+        const id = uuidv4();
+        const doc = {
+          _id: id, id,
+          title: b.title || 'Untitled Event',
+          city: b.city || 'Bengaluru',
+          venue: b.venue || '',
+          date: b.date || new Date().toISOString(),
+          seats: Number(b.seats) || 60,
+          waitlistEnabled: !!b.waitlistEnabled,
+          status: b.status || 'published',
+          description: b.description || '',
+          image: b.image || '',
+          createdAt: new Date(),
+          createdBy: admin.email,
+        };
+        await db.collection('events').insertOne(doc);
+        await audit('event.create', id, { title: doc.title });
+        const { _id, ...rest } = doc;
+        return NextResponse.json(rest);
+      }
+      if (method === 'PATCH' && route.startsWith('/admin/events/')) {
+        const id = route.split('/admin/events/')[1];
+        const b = await request.json();
+        const $set = { updatedAt: new Date() };
+        for (const k of ['title','city','venue','date','seats','waitlistEnabled','status','description','image']) {
+          if (k in b) $set[k] = k === 'seats' ? Number(b[k]) : b[k];
+        }
+        await db.collection('events').updateOne({ id }, { $set });
+        await audit('event.update', id, $set);
+        const doc = await db.collection('events').findOne({ id });
+        const { _id, ...rest } = doc || {};
+        return NextResponse.json(rest);
+      }
+      if (method === 'DELETE' && route.startsWith('/admin/events/')) {
+        const id = route.split('/admin/events/')[1];
+        await db.collection('events').deleteOne({ id });
+        await audit('event.delete', id);
+        return NextResponse.json({ ok: true });
+      }
+
+      // ---------- ADMIN: INTERVIEWS ----------
+      if (method === 'GET' && route === '/admin/interviews') {
+        const list = await db.collection('interviews').find({}).sort({ scheduledAt: -1 }).toArray();
+        return NextResponse.json({ interviews: list.map(({ _id, ...r }) => r) });
+      }
+      if (method === 'POST' && route === '/admin/interviews') {
+        const b = await request.json();
+        if (!b.applicationId) return NextResponse.json({ error: 'applicationId required' }, { status: 400 });
+        const app = await db.collection('applications').findOne({ id: b.applicationId });
+        if (!app) return NextResponse.json({ error: 'application not found' }, { status: 404 });
+        const id = uuidv4();
+        const doc = {
+          _id: id, id,
+          applicationId: b.applicationId,
+          applicationCode: app.applicationCode,
+          applicantName: app.name,
+          applicantEmail: app.email,
+          category: app.category,
+          interviewerEmail: b.interviewerEmail || admin.email,
+          interviewerName: b.interviewerName || admin.name,
+          scheduledAt: b.scheduledAt || null,
+          meetingLink: b.meetingLink || '',
+          notes: b.notes || '',
+          decision: 'pending',
+          status: 'scheduled',
+          createdAt: new Date(),
+        };
+        await db.collection('interviews').insertOne(doc);
+        await db.collection('applications').updateOne({ id: b.applicationId }, { $set: { interviewId: id, status: 'interview_scheduled' } });
+        await audit('interview.create', id, { applicationCode: app.applicationCode });
+        const { _id, ...rest } = doc;
+        return NextResponse.json(rest);
+      }
+      if (method === 'PATCH' && route.startsWith('/admin/interviews/')) {
+        const id = route.split('/admin/interviews/')[1];
+        const b = await request.json();
+        const $set = { updatedAt: new Date() };
+        for (const k of ['interviewerEmail','interviewerName','scheduledAt','meetingLink','notes','decision','status']) {
+          if (k in b) $set[k] = b[k];
+        }
+        await db.collection('interviews').updateOne({ id }, { $set });
+        const doc = await db.collection('interviews').findOne({ id });
+        // Propagate decision to application
+        if (doc && b.decision && b.decision !== 'pending') {
+          const appStatus = b.decision === 'approved' ? 'approved' : (b.decision === 'rejected' ? 'rejected' : 'interview_scheduled');
+          await db.collection('applications').updateOne({ id: doc.applicationId }, { $set: { status: appStatus, interviewDecision: b.decision } });
+        }
+        await audit('interview.update', id, $set);
+        const { _id, ...rest } = doc || {};
+        return NextResponse.json(rest);
+      }
+
+      // ---------- ADMIN: COUPONS ----------
+      if (method === 'GET' && route === '/admin/coupons') {
+        const list = await db.collection('coupons').find({}).sort({ createdAt: -1 }).toArray();
+        return NextResponse.json({ coupons: list.map(({ _id, ...r }) => r) });
+      }
+      if (method === 'POST' && route === '/admin/coupons') {
+        const b = await request.json();
+        if (!b.code) return NextResponse.json({ error: 'code required' }, { status: 400 });
+        const id = uuidv4();
+        const doc = {
+          _id: id, id,
+          code: b.code.toUpperCase(),
+          type: b.type || 'percent', // 'percent' | 'fixed'
+          value: Number(b.value) || 0,
+          active: b.active !== false,
+          expiresAt: b.expiresAt || null,
+          usageLimit: b.usageLimit ? Number(b.usageLimit) : null,
+          usedCount: 0,
+          appliesTo: b.appliesTo || [],
+          description: b.description || '',
+          createdAt: new Date(),
+          createdBy: admin.email,
+        };
+        await db.collection('coupons').insertOne(doc);
+        await audit('coupon.create', id, { code: doc.code });
+        const { _id, ...rest } = doc;
+        return NextResponse.json(rest);
+      }
+      if (method === 'PATCH' && route.startsWith('/admin/coupons/')) {
+        const id = route.split('/admin/coupons/')[1];
+        const b = await request.json();
+        const $set = { updatedAt: new Date() };
+        for (const k of ['type','value','active','expiresAt','usageLimit','appliesTo','description']) {
+          if (k in b) $set[k] = k === 'value' || k === 'usageLimit' ? (b[k] ? Number(b[k]) : null) : b[k];
+        }
+        await db.collection('coupons').updateOne({ id }, { $set });
+        await audit('coupon.update', id, $set);
+        return NextResponse.json({ ok: true });
+      }
+      if (method === 'DELETE' && route.startsWith('/admin/coupons/')) {
+        const id = route.split('/admin/coupons/')[1];
+        await db.collection('coupons').deleteOne({ id });
+        await audit('coupon.delete', id);
+        return NextResponse.json({ ok: true });
+      }
+
+      // ---------- ADMIN: EXPORTS ----------
+      if (method === 'GET' && route.startsWith('/admin/exports/')) {
+        const kind = route.split('/admin/exports/')[1].replace('.csv','');
+        let rows = [];
+        let headers = [];
+        if (kind === 'revenue') {
+          const list = await db.collection('payments').find({}).sort({ createdAt: -1 }).toArray();
+          headers = ['invoice','order_id','payment_id','email','category','base_amount','gst_amount','total_amount_inr','status','paid_at'];
+          rows = list.map(p => [
+            p.invoiceNumber || '', p.razorpayOrderId || '', p.razorpayPaymentId || '',
+            p.email || '', p.category || '', p.baseAmount || 0, p.gstAmount || 0,
+            ((p.amount||0)/100).toFixed(2), p.status, p.paidAt ? new Date(p.paidAt).toISOString() : '',
+          ]);
+        } else if (kind === 'applications') {
+          const list = await db.collection('applications').find({}).sort({ createdAt: -1 }).toArray();
+          headers = ['code','name','email','category','stage','location','status','linkedin','github','deck','applied_at'];
+          rows = list.map(a => [
+            a.applicationCode || '', a.name || '', a.email || '', a.category || '', a.stage || '',
+            a.location || '', a.status || '', a.linkedin || '', a.github || '', a.deckUrl || '',
+            new Date(a.createdAt).toISOString(),
+          ]);
+        } else if (kind === 'attendance' || kind === 'tickets') {
+          const list = await db.collection('tickets').find({}).sort({ createdAt: -1 }).toArray();
+          headers = ['ticket_code','application_id','email','category','checked_in','checked_in_at','issued_at'];
+          rows = list.map(t => [
+            t.ticketCode || '', t.applicationId || '', t.email || '', t.category || '',
+            t.checkedIn ? 'yes' : 'no', t.checkedInAt ? new Date(t.checkedInAt).toISOString() : '',
+            new Date(t.createdAt).toISOString(),
+          ]);
+        } else {
+          return NextResponse.json({ error: 'unknown export' }, { status: 400 });
+        }
+        const csv = [headers, ...rows].map(r => r.map(v => `"${String(v ?? '').replace(/"/g,'""')}"`).join(',')).join('\n');
+        return new NextResponse(csv, {
+          status: 200,
+          headers: {
+            'Content-Type': 'text/csv; charset=utf-8',
+            'Content-Disposition': `attachment; filename="foundermatch-${kind}-${Date.now()}.csv"`,
+          },
+        });
+      }
+
+      // ---------- ADMIN: AUDIT LOG ----------
+      if (method === 'GET' && route === '/admin/audit') {
+        const list = await db.collection('audit_logs').find({}).sort({ at: -1 }).limit(500).toArray();
+        return NextResponse.json({ audit: list.map(({ _id, ...r }) => r) });
       }
 
       return NextResponse.json({ error: 'admin route not found', route }, { status: 404 });

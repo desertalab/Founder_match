@@ -560,6 +560,322 @@ backend:
         agent: "testing"
         comment: "✅ Test passed. PATCH /api/admin/users with non-admin cookie → 403 ✓. Privilege escalation correctly blocked."
 
+
+  - task: "GET /api/events — public events list (published only)"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Phase 2c: Returns events where status != 'draft'. Sorted by date ascending."
+      - working: true
+        agent: "testing"
+        comment: "✅ Tested. Returns 200 with events array ✓. Found 3 published events ✓. No draft events in public list ✓. All tests passed."
+
+  - task: "POST /api/coupons/validate — public coupon validation"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Phase 2c: Validates coupon code, checks active status, expiry, usage limit, appliesTo. Returns discount calculation."
+      - working: true
+        agent: "testing"
+        comment: "✅ All tests passed. Missing code → 400 ✓. Invalid code 'NOSUCH' → 404 with valid:false ✓. Valid 'EARLYBIRD25' with amount=2999 → 200 with valid:true, discount=750 (25%), finalAmount=2249 ✓."
+
+  - task: "GET /api/admin/events — list all events (including drafts)"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Phase 2c: Admin endpoint. Returns all events sorted by date."
+      - working: true
+        agent: "testing"
+        comment: "✅ Tested. Returns 200 with events array ✓. Found 4 total events (including drafts) ✓. All tests passed."
+
+  - task: "POST /api/admin/events — create event"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Phase 2c: Admin endpoint. Creates event with title, city, venue, date, seats, status. Logs to audit."
+      - working: true
+        agent: "testing"
+        comment: "✅ Tested. Created draft event 'Test Event PW' → 200 with id ✓. Event created successfully ✓. All tests passed."
+
+  - task: "PATCH /api/admin/events/:id — update event"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Phase 2c: Admin endpoint. Updates event fields. Logs to audit."
+      - working: true
+        agent: "testing"
+        comment: "✅ Tested. Updated seats=100, status=published → 200 ✓. Fields updated correctly ✓. Event now appears in public list ✓. All tests passed."
+
+  - task: "DELETE /api/admin/events/:id — delete event"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Phase 2c: Admin endpoint. Deletes event. Logs to audit."
+      - working: true
+        agent: "testing"
+        comment: "✅ Tested. DELETE → 200 ✓. Event removed from list ✓. All tests passed."
+
+  - task: "GET /api/admin/interviews — list all interviews"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Phase 2c: Admin endpoint. Returns all interviews sorted by scheduledAt desc."
+      - working: true
+        agent: "testing"
+        comment: "✅ Tested. Returns 200 with interviews array ✓. Found 2 interviews ✓. Test interview in list ✓. All tests passed."
+
+  - task: "POST /api/admin/interviews — create interview"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Phase 2c: Admin endpoint. Creates interview, auto-updates application status to 'interview_scheduled'. Logs to audit."
+      - working: true
+        agent: "testing"
+        comment: "✅ All tests passed. Created interview → 200 with id and applicationCode ✓. Application status auto-updated to 'interview_scheduled' ✓. All tests passed."
+
+  - task: "PATCH /api/admin/interviews/:id — update interview & propagate decision"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Phase 2c: Admin endpoint. Updates interview. If decision='approved' or 'rejected', propagates to application status. Logs to audit."
+      - working: true
+        agent: "testing"
+        comment: "✅ All tests passed. PATCH with decision='approved' → 200 ✓, application status updated to 'approved' ✓. PATCH with decision='rejected' → 200 ✓, application status updated to 'rejected' ✓. Decision propagation working correctly ✓. All tests passed."
+
+  - task: "GET /api/admin/coupons — list all coupons"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Phase 2c: Admin endpoint. Returns all coupons sorted by createdAt desc."
+      - working: true
+        agent: "testing"
+        comment: "✅ Tested. Returns 200 with coupons array ✓. Found EARLYBIRD25 in list ✓. All tests passed."
+
+  - task: "POST /api/admin/coupons — create coupon"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Phase 2c: Admin endpoint. Creates coupon with code (uppercased), type (percent/fixed), value, active, expiresAt, usageLimit, appliesTo. Logs to audit."
+      - working: true
+        agent: "testing"
+        comment: "✅ Tested. Created 'testcode10' → 200 with id ✓. Code uppercased to 'TESTCODE10' ✓. All tests passed."
+
+  - task: "PATCH /api/admin/coupons/:id — update coupon"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Phase 2c: Admin endpoint. Updates coupon fields. Logs to audit."
+      - working: true
+        agent: "testing"
+        comment: "✅ All tests passed. Set active=false → 200 ✓, coupon not found in public validate (404) ✓. Set active=true, value=200 → 200 ✓, coupon validates correctly with new value ✓. All tests passed."
+
+  - task: "DELETE /api/admin/coupons/:id — delete coupon"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Phase 2c: Admin endpoint. Deletes coupon. Logs to audit."
+      - working: true
+        agent: "testing"
+        comment: "✅ Tested. DELETE → 200 ✓. Coupon removed ✓. All tests passed."
+
+  - task: "Coupon integration in payment flow"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Phase 2c: POST /api/payments/create-order accepts optional couponCode. Validates coupon, applies discount, stores in payment doc, increments usedCount."
+      - working: true
+        agent: "testing"
+        comment: "✅ All tests passed. Payment with EARLYBIRD25 → 200 ✓. Breakdown: baseAmount=299, discount=75 (25%), discountedBase=224, couponCode='EARLYBIRD25' ✓. Payment doc in DB has couponCode and discount ✓. Coupon usedCount incremented ✓. Payment with invalid coupon → 200 with no discount (couponCode=null) ✓. All tests passed."
+
+  - task: "GET /api/admin/exports/revenue.csv — revenue CSV export"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "medium"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Phase 2c: Admin endpoint. Exports payments as CSV with headers: invoice, order_id, payment_id, email, category, base_amount, gst_amount, total_amount_inr, status, paid_at."
+      - working: true
+        agent: "testing"
+        comment: "✅ Tested. Returns 200 with Content-Type: text/csv ✓. Headers match expected format ✓. CSV has 6 lines ✓. All tests passed."
+
+  - task: "GET /api/admin/exports/applications.csv — applications CSV export"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "medium"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Phase 2c: Admin endpoint. Exports applications as CSV with headers: code, name, email, category, stage, location, status, linkedin, github, deck, applied_at."
+      - working: true
+        agent: "testing"
+        comment: "✅ Tested. Returns 200 with Content-Type: text/csv ✓. Headers include code, email, category ✓. CSV has 6 lines ✓. All tests passed."
+
+  - task: "GET /api/admin/exports/tickets.csv — tickets CSV export"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "medium"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Phase 2c: Admin endpoint. Exports tickets as CSV with headers: ticket_code, application_id, email, category, checked_in, checked_in_at, issued_at."
+      - working: true
+        agent: "testing"
+        comment: "✅ Tested. Returns 200 with Content-Type: text/csv ✓. CSV has 1 line (header only, no tickets yet) ✓. All tests passed."
+
+  - task: "GET /api/admin/exports/attendance.csv — attendance CSV export"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "medium"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Phase 2c: Admin endpoint. Same as tickets.csv export."
+      - working: true
+        agent: "testing"
+        comment: "✅ Tested. Returns 200 with Content-Type: text/csv ✓. CSV has 1 line ✓. All tests passed."
+
+  - task: "GET /api/admin/exports/unknown.csv — invalid export type"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "low"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Phase 2c: Admin endpoint. Returns 400 for unknown export types."
+      - working: true
+        agent: "testing"
+        comment: "✅ Tested. Returns 400 for unknown export type ✓. All tests passed."
+
+  - task: "GET /api/admin/audit — audit log"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Phase 2c: Admin endpoint. Returns audit logs sorted by 'at' desc. Logs auto-created for event.create/update/delete, interview.create/update, coupon.create/update/delete, application.update, user.update."
+      - working: true
+        agent: "testing"
+        comment: "✅ All tests passed. Returns 200 with audit array ✓. Found 11 audit log entries ✓. Verified audit entries for all Phase 2c operations: event.create ✓, event.update ✓, event.delete ✓, interview.create ✓, interview.update ✓, coupon.create ✓, coupon.update ✓, coupon.delete ✓. Each entry has: id, actorId, actorEmail (kabir@desertalab.com), action, target, at ✓. All tests passed."
+
+  - task: "Admin guard for Phase 2c endpoints"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Phase 2c: All /api/admin/* endpoints (events, interviews, coupons, audit, exports) protected by requireAdmin() middleware."
+      - working: true
+        agent: "testing"
+        comment: "✅ All tests passed. No cookie → 403 for all admin endpoints (events, interviews, coupons, audit, exports) ✓. Non-admin cookie → 403 for all admin endpoints ✓. Admin guard working correctly ✓. All tests passed."
+
 frontend:
   - task: "Landing page — hero, features, categories, events, testimonials, FAQ, CTA, footer"
     implemented: true
@@ -639,7 +955,7 @@ frontend:
 metadata:
   created_by: "main_agent"
   version: "1.0"
-  test_sequence: 4
+  test_sequence: 5
   run_ui: false
 
 test_plan:
@@ -665,16 +981,15 @@ agent_communication:
       - Waitlist (upsert). No critical issues.
   - agent: "main"
     message: |
-      Phase 2b: Added Super Admin Panel + full backend admin API. Please test:
-      - Admin auth guard: /api/admin/* endpoints return 403 without fm_session cookie or with non-admin user
-      - GET /api/admin/overview returns aggregated KPIs (users, applications, tickets, revenue, revenueDaily bars, apps funnel counts, byCategory)
-      - GET /api/admin/applications, PATCH /api/admin/applications/:id (status + adminNotes)
-      - GET /api/admin/pricing (returns all, including inactive), PATCH /api/admin/config (gstPercent, earlyBirdEnabled, etc.)
-      - GET /api/admin/users, PATCH /api/admin/users/:id (role, banned)
-      - GET /api/admin/payments, GET /api/admin/tickets, PATCH /api/admin/tickets/:id (checkedIn)
-      - GET /api/admin/waitlist
-      - Session cookie flow with admin (seed a user with role='admin' + sessionToken='ADMIN_TEST' in Mongo, then hit endpoints with Cookie header)
-      - Verify ADMIN_EMAILS env auto-promotes: create a user with email in the list, POST /api/auth/session with invalid session_id → 401 (can't fully test OAuth path but verify getCurrentUser+isAdmin computed field via GET /api/auth/me shows role='admin' and isAdmin=true)
+      Phase 2c added: interviews, events CRUD, coupons + payment integration, CSV exports, audit log. Also updated /events page to fetch dynamic events from API. Please test all new endpoints:
+      Public: GET /api/events (returns published only), POST /api/coupons/validate (with EARLYBIRD25).
+      Admin (with fm_session cookie for admin user):
+      - Events CRUD: GET/POST/PATCH/DELETE /api/admin/events
+      - Interviews: GET/POST/PATCH /api/admin/interviews (POST auto-updates linked application status='interview_scheduled'; PATCH with decision:'approved' or 'rejected' propagates back to application status)
+      - Coupons: GET/POST/PATCH/DELETE /api/admin/coupons
+      - CSV Exports: GET /api/admin/exports/{revenue|applications|tickets|attendance}.csv (should return text/csv)
+      - Audit: GET /api/admin/audit — verify entries auto-appended on interview.create, event.create, coupon.create, application.update, user.update
+      - Coupon integration in payment: POST /api/payments/create-order with {applicationId, couponCode:"EARLYBIRD25"} → order total reduced by 25%, response includes breakdown.couponCode and breakdown.discount.
   - agent: "testing"
     message: |
       ✅ BACKEND TESTING COMPLETE - ALL TESTS PASSED (29/29)
@@ -880,3 +1195,71 @@ agent_communication:
       - Non-admin user: testuser@example.com with sessionToken USER_TEST_TOKEN
       - ADMIN_EMAILS env var: kabir@desertalab.com,suman@desertalab.com,ananya@desertalab.com,admin@foundermatch.in
       - All test data cleaned up after testing
+  - agent: "testing"
+    message: |
+      ✅ PHASE 2C BACKEND TESTING COMPLETE - ALL TESTS PASSED (36/36)
+      
+      Comprehensive testing of Phase 2c backend endpoints completed via backend_test_phase2c.py.
+      All 8 endpoint groups tested with 36 individual test cases covering all scenarios.
+      
+      Test Coverage:
+      
+      1. ✅ PUBLIC ENDPOINTS (4/4 passed)
+         - GET /api/events → 200 with 3 published events ✓, no draft events ✓
+         - POST /api/coupons/validate: missing code → 400 ✓, invalid code → 404 ✓, valid EARLYBIRD25 → 200 with 25% discount ✓
+      
+      2. ✅ ADMIN EVENTS (6/6 passed)
+         - GET /api/admin/events → 200 with 4 events (including drafts) ✓
+         - POST /api/admin/events → 200, created draft event ✓
+         - PATCH /api/admin/events/:id → 200, updated seats=100, status=published ✓
+         - GET /api/events → new event appears in public list ✓
+         - DELETE /api/admin/events/:id → 200 ✓
+         - GET /api/admin/events → event deleted ✓
+      
+      3. ✅ ADMIN INTERVIEWS (7/7 passed)
+         - Created test application ✓
+         - POST /api/admin/interviews → 200 with id and applicationCode ✓
+         - Application status auto-updated to 'interview_scheduled' ✓
+         - PATCH with decision='approved' → 200 ✓, application status → 'approved' ✓
+         - PATCH with decision='rejected' → 200 ✓, application status → 'rejected' ✓
+         - GET /api/admin/interviews → 200 with interviews array ✓
+      
+      4. ✅ ADMIN COUPONS (7/7 passed)
+         - GET /api/admin/coupons → 200 with EARLYBIRD25 ✓
+         - POST /api/admin/coupons → 200, code uppercased to TESTCODE10 ✓
+         - PATCH active=false → 200 ✓, validate → 404 (inactive) ✓
+         - PATCH active=true, value=200 → 200 ✓, validate → 200 with discount=200 ✓
+         - DELETE /api/admin/coupons/:id → 200 ✓
+      
+      5. ✅ COUPON IN PAYMENT (3/3 passed)
+         - POST /api/payments/create-order with EARLYBIRD25 → 200 ✓
+         - Breakdown: baseAmount=299, discount=75 (25%), discountedBase=224, couponCode='EARLYBIRD25' ✓
+         - Payment doc in DB has couponCode and discount ✓
+         - Coupon usedCount incremented ✓
+         - Invalid coupon → order created with no discount (couponCode=null) ✓
+      
+      6. ✅ CSV EXPORTS (5/5 passed)
+         - GET /api/admin/exports/revenue.csv → 200 text/csv with correct headers ✓
+         - GET /api/admin/exports/applications.csv → 200 text/csv ✓
+         - GET /api/admin/exports/tickets.csv → 200 text/csv ✓
+         - GET /api/admin/exports/attendance.csv → 200 text/csv ✓
+         - GET /api/admin/exports/unknown.csv → 400 ✓
+      
+      7. ✅ AUDIT LOG (2/2 passed)
+         - GET /api/admin/audit → 200 with 11 audit entries ✓
+         - Verified audit entries for all Phase 2c operations: event.create/update/delete ✓, interview.create/update ✓, coupon.create/update/delete ✓
+         - Each entry has: id, actorId, actorEmail (kabir@desertalab.com), action, target, at ✓
+      
+      8. ✅ AUTH GUARD (2/2 passed)
+         - All admin endpoints without cookie → 403 ✓
+         - All admin endpoints with non-admin cookie → 403 ✓
+      
+      All Phase 2c backend endpoints are working correctly with proper authentication,
+      authorization, data validation, audit logging, and database persistence. No critical issues found.
+      
+      Test setup:
+      - Admin user: kabir@desertalab.com with sessionToken PHASE2C_ADMIN
+      - Seeded EARLYBIRD25 coupon (25% discount)
+      - Seeded 4 events (3 published, 1 draft)
+      - All test data cleaned up after testing
+

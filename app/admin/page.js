@@ -32,9 +32,16 @@ export default function AdminOverview() {
 
   return (
     <div className="space-y-8">
-      <div>
-        <div className="text-xs uppercase tracking-widest text-muted-foreground">Overview</div>
-        <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight mt-1">FounderMatch · <span className="font-serif italic text-gradient">at a glance</span></h1>
+      <div className="flex items-end justify-between flex-wrap gap-3">
+        <div>
+          <div className="text-xs uppercase tracking-widest text-muted-foreground">Overview</div>
+          <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight mt-1">FounderMatch · <span className="font-serif italic text-gradient">at a glance</span></h1>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <a href="/api/admin/exports/revenue.csv" className="text-xs px-4 h-9 rounded-full glass hover:bg-card/70 flex items-center gap-1.5">Export revenue CSV</a>
+          <a href="/api/admin/exports/applications.csv" className="text-xs px-4 h-9 rounded-full glass hover:bg-card/70 flex items-center gap-1.5">Export applications CSV</a>
+          <a href="/api/admin/exports/tickets.csv" className="text-xs px-4 h-9 rounded-full glass hover:bg-card/70 flex items-center gap-1.5">Export attendance CSV</a>
+        </div>
       </div>
 
       <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">

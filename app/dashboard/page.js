@@ -130,13 +130,19 @@ export default function DashboardPage() {
       const ok = await loadRazorpay();
       if (!ok) throw new Error('Failed to load Razorpay');
 
+      // Prompt for optional coupon
+      const couponCode = window.prompt('Have a coupon code? Enter it or leave blank:', '')?.trim().toUpperCase();
+
       const r = await fetch('/api/payments/create-order', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ applicationId: app.id }),
+        body: JSON.stringify({ applicationId: app.id, couponCode: couponCode || undefined }),
       });
       const order = await r.json();
       if (!r.ok) throw new Error(order.error || 'Order creation failed');
+      if (order.breakdown?.couponCode) {
+        toast.success(`Coupon ${order.breakdown.couponCode} applied · ₹${order.breakdown.discount} off`);
+      }
 
       const options = {
         key: order.keyId,
