@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getDb } from '@/lib/mongo';
 import { v4 as uuidv4 } from 'uuid';
 import { cookies } from 'next/headers';
+import crypto from 'crypto';
 import { AUTH_SESSION_ENDPOINT, getCurrentUser, setSessionCookie, clearSessionCookie } from '@/lib/auth';
 import { DEFAULT_PRICING, DEFAULT_GLOBAL_CONFIG, CATEGORY_DESC } from '@/lib/pricing';
 
@@ -207,6 +208,187 @@ Rules: Names sound global. Roles concrete/impressive. whyMatch references user c
         { upsert: true }
       );
       return NextResponse.json({ ok: true });
+    }
+
+    // ---------- PAYMENTS (Razorpay) ----------
+    // POST /api/payments/create-order  { applicationId }
+    if (method === 'POST' && route === '/payments/create-order') {
+      const { applicationId } = await request.json();
+      if (!applicationId) return NextResponse.json({ error: 'applicationId required' }, { status: 400 });
+      const db = await getDb();
+      const app = await db.collection('applications').findOne({ id: applicationId });
+      if (!app) return NextResponse.json({ error: 'application not found' }, { status: 404 });
+      if (app.status === 'paid') return NextResponse.json({ error: 'already paid' }, { status: 400 });
+
+      // Resolve price from dynamic pricing collection
+      await seedPricingIfEmpty(db);
+      let pricing = null;
+      if (app.categoryId) pricing = await db.collection('pricing').findOne({ categoryId: app.categoryId });
+      if (!pricing) pricing = await db.collection('pricing').findOne({ name: app.category });
+      if (!pricing) return NextResponse.json({ error: 'pricing not found for category' }, { status: 400 });
+      if (pricing.inviteOnly || pricing.custom || !pricing.price) {
+        return NextResponse.json({ error: 'This category cannot be paid online. Contact the team.' }, { status: 400 });
+      }
+      const cfg = await db.collection('config').findOne({ _id: 'global' }) || DEFAULT_GLOBAL_CONFIG;
+      const baseAmount = pricing.price; // INR
+      const gstAmount = Math.round(baseAmount * (cfg.gstPercent || 0)) / 100;
+      const totalAmount = Math.round((baseAmount + gstAmount) * 100); // paise
+
+      const keyId = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
+      const keySecret = process.env.RAZORPAY_KEY_SECRET;
+      if (!keyId || !keySecret) return NextResponse.json({ error: 'razorpay not configured' }, { status: 500 });
+
+      const authString = Buffer.from(`${keyId}:${keySecret}`).toString('base64');
+      const receipt = ('fm_' + app.id.slice(0, 24)).slice(0, 40);
+      const rzRes = await fetch('https://api.razorpay.com/v1/orders', {
+        method: 'POST',
+        headers: { Authorization: `Basic ${authString}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          amount: totalAmount,
+          currency: 'INR',
+          receipt,
+          notes: {
+            applicationId: app.id,
+            applicationCode: app.applicationCode,
+            category: app.category,
+            email: app.email,
+          },
+        }),
+      });
+      const orderData = await rzRes.json();
+      if (!rzRes.ok) {
+        console.error('[razorpay create-order]', orderData);
+        return NextResponse.json({ error: orderData?.error?.description || 'razorpay error' }, { status: 502 });
+      }
+
+      // Persist a payment record
+      const payment = {
+        _id: uuidv4(),
+        id: uuidv4(),
+        applicationId: app.id,
+        userId: app.userId || null,
+        email: app.email,
+        razorpayOrderId: orderData.id,
+        amount: totalAmount,
+        baseAmount, gstAmount,
+        gstPercent: cfg.gstPercent || 0,
+        currency: 'INR',
+        status: 'created',
+        receipt,
+        category: app.category,
+        categoryId: app.categoryId || pricing.categoryId,
+        createdAt: new Date(),
+      };
+      await db.collection('payments').insertOne(payment);
+
+      return NextResponse.json({
+        orderId: orderData.id,
+        amount: orderData.amount,
+        currency: orderData.currency,
+        keyId,
+        applicationCode: app.applicationCode,
+        prefill: { name: app.name, email: app.email },
+        breakdown: { baseAmount, gstAmount, total: totalAmount / 100 },
+      });
+    }
+
+    // POST /api/payments/verify  { razorpay_order_id, razorpay_payment_id, razorpay_signature }
+    if (method === 'POST' && route === '/payments/verify') {
+      const b = await request.json();
+      const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = b || {};
+      if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
+        return NextResponse.json({ error: 'missing fields' }, { status: 400 });
+      }
+      const keySecret = process.env.RAZORPAY_KEY_SECRET;
+      const expected = crypto.createHmac('sha256', keySecret).update(`${razorpay_order_id}|${razorpay_payment_id}`).digest('hex');
+      if (expected !== razorpay_signature) {
+        return NextResponse.json({ error: 'invalid signature' }, { status: 400 });
+      }
+      const db = await getDb();
+      const payment = await db.collection('payments').findOne({ razorpayOrderId: razorpay_order_id });
+      if (!payment) return NextResponse.json({ error: 'payment not found' }, { status: 404 });
+
+      const now = new Date();
+      const invoiceNumber = 'INV-' + payment.id.slice(0, 6).toUpperCase() + '-' + now.getFullYear();
+      await db.collection('payments').updateOne(
+        { razorpayOrderId: razorpay_order_id },
+        { $set: {
+          status: 'paid',
+          razorpayPaymentId: razorpay_payment_id,
+          razorpaySignature: razorpay_signature,
+          paidAt: now,
+          invoiceNumber,
+        } },
+      );
+
+      // Generate QR ticket
+      const ticketId = 'FM-TKT-' + payment.applicationId.slice(0, 6).toUpperCase();
+      const ticketPayload = JSON.stringify({
+        t: ticketId,
+        a: payment.applicationId,
+        c: payment.category,
+        p: razorpay_payment_id,
+      });
+      const ticket = {
+        _id: uuidv4(),
+        id: uuidv4(),
+        ticketCode: ticketId,
+        applicationId: payment.applicationId,
+        paymentId: payment.id,
+        userId: payment.userId,
+        email: payment.email,
+        category: payment.category,
+        qrData: ticketPayload,
+        checkedIn: false,
+        createdAt: now,
+      };
+      await db.collection('tickets').insertOne(ticket);
+
+      await db.collection('applications').updateOne(
+        { id: payment.applicationId },
+        { $set: { status: 'paid', paidAt: now, ticketId: ticket.id, ticketCode: ticket.ticketCode, invoiceNumber } }
+      );
+
+      return NextResponse.json({
+        success: true,
+        applicationId: payment.applicationId,
+        ticket: {
+          id: ticket.id, ticketCode: ticket.ticketCode, qrData: ticket.qrData,
+        },
+        invoiceNumber,
+      });
+    }
+
+    // GET /api/tickets/:appId  → returns ticket for an application
+    if (method === 'GET' && route.startsWith('/tickets/')) {
+      const appId = route.split('/tickets/')[1];
+      const db = await getDb();
+      const t = await db.collection('tickets').findOne({ applicationId: appId });
+      if (!t) return NextResponse.json({ error: 'ticket not found' }, { status: 404 });
+      const app = await db.collection('applications').findOne({ id: appId });
+      const { _id, ...rest } = t;
+      return NextResponse.json({ ticket: rest, application: app ? { name: app.name, email: app.email, category: app.category, applicationCode: app.applicationCode } : null });
+    }
+
+    // POST /api/webhooks/razorpay — webhook fallback
+    if (method === 'POST' && route === '/webhooks/razorpay') {
+      const rawBody = await request.text();
+      const signature = request.headers.get('x-razorpay-signature');
+      const wSecret = process.env.RAZORPAY_WEBHOOK_SECRET;
+      if (!wSecret) return NextResponse.json({ error: 'webhook not configured' }, { status: 500 });
+      const expected = crypto.createHmac('sha256', wSecret).update(rawBody).digest('hex');
+      if (expected !== signature) return NextResponse.json({ error: 'invalid signature' }, { status: 400 });
+      try {
+        const evt = JSON.parse(rawBody);
+        if (evt?.event === 'order.paid' || evt?.event === 'payment.captured') {
+          const db = await getDb();
+          const orderId = evt.payload?.order?.entity?.id || evt.payload?.payment?.entity?.order_id;
+          if (orderId) {
+            await db.collection('payments').updateOne({ razorpayOrderId: orderId }, { $set: { webhookConfirmedAt: new Date() } });
+          }
+        }
+      } catch (e) { console.error('[webhook]', e); }
+      return NextResponse.json({ received: true });
     }
 
     return NextResponse.json({ error: 'Not found', route, method }, { status: 404 });

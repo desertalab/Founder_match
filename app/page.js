@@ -724,7 +724,7 @@ function ApplyDialog({ open, onOpenChange, defaultCategory }) {
     try {
       const r = await fetch('/api/applications', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...form, category: catObj?.name || form.category }),
+        body: JSON.stringify({ ...form, categoryId: form.category, category: catObj?.name || form.category }),
       });
       const data = await r.json();
       if (!r.ok) throw new Error(data.error || 'Failed');

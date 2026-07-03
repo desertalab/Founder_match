@@ -274,6 +274,82 @@ backend:
         agent: "testing"
         comment: "✅ Tested upsert behavior. First insert → 200 {ok:true}. Repeat with same email → 200 {ok:true} (upsert working). All tests passed."
 
+
+  - task: "POST /api/payments/create-order — create Razorpay order"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Phase 2b Razorpay integration. Creates order via Razorpay API, calculates GST, persists payment doc with status='created'."
+      - working: true
+        agent: "testing"
+        comment: "✅ All tests passed. Validation: missing applicationId → 400, unknown applicationId → 404. Founder-tech (₹2999+18%GST=₹3538.82=353882 paise) ✓, Community (₹299+18%GST=₹352.82=35282 paise) ✓. Invite-only categories (investor, sponsor) correctly reject with 400. Returns orderId (starts with 'order_'), amount, currency=INR, keyId, applicationCode, prefill, breakdown. Payment doc created in DB with status='created'."
+
+  - task: "POST /api/payments/verify — verify Razorpay payment signature"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Verifies HMAC-SHA256 signature, updates payment status to 'paid', generates ticket with QR code, updates application status."
+      - working: true
+        agent: "testing"
+        comment: "✅ All tests passed. Validation: missing fields → 400, invalid signature → 400. Valid signature test: Returns success=true, applicationId, ticket (id, ticketCode, qrData), invoiceNumber. Verified in DB: application status='paid' with ticketId/ticketCode/invoiceNumber, ticket doc created, payment status='paid' with razorpayPaymentId/invoiceNumber. All data integrity checks passed."
+
+  - task: "GET /api/tickets/:applicationId — fetch ticket by application ID"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "medium"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Returns ticket and application details for paid applications."
+      - working: true
+        agent: "testing"
+        comment: "✅ All tests passed. Unknown applicationId → 404. Known applicationId returns ticket (ticketCode, qrData, etc.) and application (name, email, category, applicationCode). All fields present and correct."
+
+  - task: "POST /api/webhooks/razorpay — Razorpay webhook handler"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "medium"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Webhook fallback for payment confirmation. Verifies signature, updates payment doc with webhookConfirmedAt."
+      - working: true
+        agent: "testing"
+        comment: "✅ All tests passed. Validation: missing signature → 400, wrong signature → 400. Valid signature with payment.captured event → 200 {received:true}. Signature verification using HMAC-SHA256 with webhook secret working correctly."
+
+  - task: "Retry payment on already-paid application"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "medium"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Prevents duplicate payments by checking application status before creating order."
+      - working: true
+        agent: "testing"
+        comment: "✅ Test passed. Attempting to create order for already-paid application correctly returns 400 with error 'already paid'."
+
 frontend:
   - task: "Landing page — hero, features, categories, events, testimonials, FAQ, CTA, footer"
     implemented: true
@@ -350,7 +426,7 @@ frontend:
 metadata:
   created_by: "main_agent"
   version: "1.0"
-  test_sequence: 2
+  test_sequence: 3
   run_ui: false
 
 test_plan:
@@ -385,6 +461,51 @@ agent_communication:
       2. ✅ PUT /api/pricing/:id - Update and reset price
       3. ✅ POST /api/ai/match - Valid data returns 3 matches, validation working (400 for missing role/context)
       4. ✅ POST /api/applications - Validation working (400 for missing name), applicationCode format correct, userId stamping verified
+  - agent: "testing"
+    message: |
+      ✅ PHASE 2B RAZORPAY PAYMENT TESTING COMPLETE - ALL TESTS PASSED (42/42)
+      
+      Comprehensive testing of Phase 2b Razorpay payment endpoints completed via backend_payment_test.py.
+      All 4 new payment endpoints tested with 42 individual test cases covering all scenarios.
+      
+      Test Coverage:
+      1. ✅ POST /api/payments/create-order
+         - Validation: missing applicationId → 400 ✓, unknown applicationId → 404 ✓
+         - Founder-tech category: ₹2999 + 18% GST = ₹3538.82 = 353882 paise ✓
+         - Community category: ₹299 + 18% GST = ₹352.82 = 35282 paise ✓
+         - Invite-only categories (investor, sponsor) correctly reject → 400 ✓
+         - Returns: orderId (starts with 'order_'), amount, currency=INR, keyId, applicationCode, prefill, breakdown ✓
+         - Payment doc created in DB with status='created' ✓
+      
+      2. ✅ POST /api/payments/verify
+         - Validation: missing fields → 400 ✓, invalid signature → 400 ✓
+         - Valid HMAC-SHA256 signature verification ✓
+         - Returns: success=true, applicationId, ticket (id, ticketCode, qrData), invoiceNumber ✓
+         - Database integrity: application status='paid' ✓, ticket doc created ✓, payment status='paid' ✓
+         - All related fields (ticketId, ticketCode, invoiceNumber, razorpayPaymentId) correctly populated ✓
+      
+      3. ✅ GET /api/tickets/:applicationId
+         - Unknown applicationId → 404 ✓
+         - Returns ticket (ticketCode, qrData) and application details (name, email, category, applicationCode) ✓
+      
+      4. ✅ POST /api/webhooks/razorpay
+         - Validation: missing signature → 400 ✓, wrong signature → 400 ✓
+         - Valid signature with payment.captured event → 200 {received:true} ✓
+         - HMAC-SHA256 signature verification with webhook secret working correctly ✓
+      
+      5. ✅ Already-paid application protection
+         - Retry payment on already-paid application → 400 'already paid' ✓
+      
+      All Razorpay payment endpoints are working correctly with proper validation, signature verification,
+      database persistence, and data integrity. No critical issues found.
+      
+      Exact values verified:
+      - Founder-tech: baseAmount=2999, gstAmount≈539.82, total≈3538.82, amount=353882 paise
+      - Community: baseAmount=299, amount=35282 paise
+      - Invoice format: INV-XXXXXX-2026
+      - Ticket format: FM-TKT-XXXXXX
+      - Order ID format: order_XXXXX (Razorpay format)
+
       5. ✅ GET /api/applications/:id - Returns 200 for valid ID, 404 for unknown ID
       6. ✅ POST /api/auth/session - Validation working (400 for missing session_id, 401 for invalid)
       7. ✅ GET /api/auth/me - 401 without cookie, 200 with valid cookie
